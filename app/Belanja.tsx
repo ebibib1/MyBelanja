@@ -1,385 +1,330 @@
-import { FlatList, View, Text, Alert, Image } from "react-native";
-import { useEffect, useState } from "react";
-import { Appbar, Button, Card, Dialog, Portal, TextInput } from "react-native-paper";  
-import { SafeAreaView } from "react-native-safe-area-context";
+import * as ImagePicker from "expo-image-picker";
 import * as SQLite from "expo-sqlite";
-import * as ImagePicker from 'expo-image-picker';
+import { useEffect, useState } from "react";
+import { Alert, FlatList, Image, Text, View } from "react-native";
+import {
+  Appbar,
+  Button,
+  Card,
+  Checkbox,
+  Dialog,
+  Portal,
+  TextInput,
+} from "react-native-paper";
 
-
-type Book = {
+type Belanja = {
   id: number;
-  title: string;
-  author: string;
-  genre: string;
-  year: number;
-  description: string;
-  publisher: string;
-  image: string;
+  name: string;
+  price: number;
+  qty: number;
+  checked: number;
+  icon: string | null;
 };
 
-const db = SQLite.openDatabaseSync("books.db", {
-  useNewConnection: true,
+const db = SQLite.openDatabaseSync("belanja.db");
 
-});
-
-
-export default function BooksPage() {
-  const [books, setBooks] = useState<Book[]>([
-    {
-      id: 1,
-      title: "As Long As The Lemon Trees Grows",
-      author: "Zoulfa Katouh",
-      genre: "Fiction",
-      year: 2022,
-      description: "A gripping tale of racial injustice and childhood innocence.",
-      publisher: "J.B. Lippincott & Co.",
-      image: "https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1642433141l/57390604.jpg"
-    },
-    {
-      id: 2,
-      title: "1984",
-      author: "George Orwell",
-      genre: "Dystopian Fiction",
-      year: 1948,
-      description: "A dystopian social science fiction novel about totalitarian control.",
-      publisher: "Secker & Warburg",
-      image: "https://example.com/1984.jpg"
-    }
-  ]);
-
-  const [editId, setEditId] = useState<number | null>(null);
+export default function MyBelanja() {
+  const [belanja, setBelanja] = useState<Belanja[]>([]);
   const [visible, setVisible] = useState(false);
-  const [formData, setFormData] = useState({
-    title: "",  
-    author: "",
-    genre: "",
-    year: "",
-    description: "",
-    publisher: "",
-    image: "",
+  const [editId, setEditId] = useState<number | null>(null);
+  const [confirmVisible, setConfirmVisible] = useState(false);
+
+  const [form, setForm] = useState({
+    name: "",
+    price: "",
+    qty: "1",
+    icon: "",
   });
 
+  // load data
+  useEffect(() => {
+    init();
+  }, []);
+
+  async function init() {
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS belanja (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        price INTEGER NOT NULL,
+        qty INTEGER NOT NULL,
+        checked INTEGER DEFAULT 0,
+        icon TEXT
+      );
+    `);
+
+    loadData();
+  }
+
+  async function loadData() {
+    const result = await db.getAllAsync<Belanja>(
+      `SELECT * FROM belanja ORDER BY id DESC;`,
+    );
+    setBelanja(result);
+  }
+
+  // Pilih gambar dari galeri
   async function pickImage() {
-    try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ["images"],
-        allowsEditing: true,
-        aspect: [3, 4],
-        quality: 0.9,
-      });
-
-      if (!result.canceled) {
-        setFormData({ ...formData, image: result.assets[0].uri });
-      }
-    } catch (error) {
-      Alert.alert("Gagal memilih gambar:");
-    }
-  }
-
-  async function initDatabase() {
-    try {
-      await db.execAsync(
-        `CREATE TABLE IF NOT EXISTS books (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          title TEXT NOT NULL,
-          author TEXT NOT NULL,
-          genre TEXT NOT NULL,
-          year INTEGER NOT NULL,
-          description TEXT,
-          publisher TEXT,
-          imageUrl TEXT
-        );`
-      );
-    }
-    catch (error) {
-      console.error("Error initializing database:", error);
-    }
-  }
-
-  useEffect(() => {
-      initDatabase();
-    }, []);
-
-  async function loadBooks(){
-    try {
-      const result = await db.getAllAsync(
-        `SELECT * FROM books ORDER BY id DESC;`
-      )
-    } catch (error) {
-      Alert.alert("Gagal memuat data buku dari database.");
-    }
-  }
-
-  useEffect(() => {
-      loadBooks();
-    }
-  )
-  async function addBooks() {
-    try {
-      const year = parseInt(formData.year);
-
-      if (editId){
-        await db.runAsync(
-          `UPDATE books set title = ?, author = ?, genre = ?, year = ?, description = ?, publisher = ?, image = ? WHERE id = ?;`,
-          [
-            formData.title,
-            formData.author,
-            formData.genre,
-            year,
-            formData.description,
-            formData.publisher,
-            formData.image,
-            editId
-          ],
-        )
-        const updatedBooks = books.map((book) => {
-          if (book.id === editId) {
-            return {
-              ...book,
-              title: formData.title,
-              author: formData.author,
-              genre: formData.genre,
-              year: year,
-              description: formData.description,
-              publisher: formData.publisher,
-              image: formData.image
-            };
-          }
-          return book;
-        }
-        );
-        setBooks(updatedBooks);
-        setEditId(null);
-      } else {
-        await db.runAsync(
-        `INSERT INTO books (title, author, genre, year, description, publisher, imageUrl) 
-        VALUES (?, ?, ?, ?, ?, ?, ?);`, 
-        [
-          formData.title, 
-          formData.author, 
-          formData.genre, 
-          year, 
-          formData.description, 
-          formData.publisher, 
-          formData.image
-        ]
-      );
-
-      const newBooks = {
-        id: Date.now(),
-        title: formData.title,
-        author: formData.author,
-        genre: formData.genre,
-        year: year,
-        description: formData.description,
-        publisher: formData.publisher,
-        image: formData.image
-      };
-      
-      setBooks([...books, newBooks]);
-      }
-    } catch (error) {
-      console.error("Error adding book:", error);
-    }
-  }
-
-  async function deleteBooks(id: any) {
-    try {
-      await db.runAsync(`DELETE FROM books WHERE id = ?;`,[id]);
-      setBooks(books.filter((book) => book.id !== id));
-    } catch (error) {
-      console.error("Error deleting book:", error);
-    }
-  }
-
-  async function handleEdit(book: Book) {
-    setFormData({
-      title: book.title,
-      author: book.author,
-      genre: book.genre,
-      year: book.year.toString(),
-      description: book.description,
-      publisher: book.publisher,
-      image: book.image
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      quality: 0.8,
     });
-    setEditId(book.id);
-    setVisible(true);
+
+    if (!result.canceled) {
+      setForm({ ...form, icon: result.assets[0].uri });
+    }
   }
+
+  function removeImage() {
+    setForm({ ...form, icon: "" });
+    setConfirmVisible(false);
+  }
+
+  // save belanjaan / update belanjaan
+  async function saveBelanja() {
+    if (!form.name || !form.price) {
+      Alert.alert("Isi nama & harga dulu.");
+      return;
+    }
+
+    const price = parseInt(form.price);
+    const qty = parseInt(form.qty);
+    const iconValue = form.icon ? form.icon : null;
+
+    if (editId) {
+      await db.runAsync(
+        `UPDATE belanja 
+          SET name=?, price=?, qty=?, icon=? 
+          WHERE id=?;`,
+        [form.name, price, qty, iconValue, editId],
+      );
+    } else {
+      await db.runAsync(
+        `INSERT INTO belanja (name, price, qty, icon)
+          VALUES (?, ?, ?, ?);`,
+        [form.name, price, qty, iconValue],
+      );
+    }
+
+    resetForm();
+    loadData();
+  }
+
+  function resetForm() {
+    setForm({ name: "", price: "", qty: "1", icon: "" });
+    setEditId(null);
+    setVisible(false);
+  }
+
+  // Delete apus belanjaan
+  async function deleteBelanja(id: number) {
+    await db.runAsync(`DELETE FROM belanja WHERE id=?;`, [id]);
+    loadData();
+  }
+
+  // check / uncheck belanjaan
+  async function toggleCheck(item: Belanja) {
+    const newValue = item.checked ? 0 : 1;
+
+    await db.runAsync(`UPDATE belanja SET checked=? WHERE id=?;`, [
+      newValue,
+      item.id,
+    ]);
+
+    loadData();
+  }
+
+  // TOTAL hanya yg belum dicheck 
+  const total = belanja
+    .filter((b) => b.checked === 0)
+    .reduce((sum, b) => sum + b.price * b.qty, 0);
 
   return (
-    <View>
-
-      <Appbar.Header>
-        <Appbar.BackAction onPress={() => {}} />
-        <Appbar.Content title="Books Page" />
+    <View style={{ flex: 1, backgroundColor: "#F4F6FF" }}>
+      <Appbar.Header style={{ backgroundColor: "#4E73FF" }}>
+        <Appbar.Content title="MyBelanja" />
+        <Appbar.Action icon="plus" onPress={() => setVisible(true)} />
       </Appbar.Header>
 
-      <View style={{ padding: 8 }}>
-        <FlatList
-          data={books}
-          keyExtractor={(item) => item.id.toString()}
-          numColumns={2}
-          columnWrapperStyle={{ justifyContent: "space-between" , gap: 12}}
-          renderItem={({ item }) => (
-            <Card
-              style={{
-              width: "48%",
-              padding: 8,
-              marginBottom: 12,
-              boxShadow: "0 4px 6px rgba(0, 0, 0, 0.1)",
-              borderRadius: 12,
-              }}
-            >
-
-              <Card.Cover source={{ uri: item.image }} style={{ borderRadius: 8 }} />
-              <View style={{ padding: 8, justifyContent: "center" }}>
-                <Text style={{ fontSize: 20, fontWeight: "bold", marginBottom: 4 }}>
-                  {item.title}
-                </Text>
-
-                <Text style={{ fontSize: 16, color: "gray" }}>
-                  {item.author} - {item.year} - {item.genre}
-                </Text>
-
-                <Text style={{ fontSize: 11, marginTop: 6, color: "gray"}}>
-                  {item.description} - {item.publisher}
-                </Text>
-              </View>
-              
-              <View style={{ flexDirection: "row", gap: 8, marginTop: 10,  }}>
-                <Button
-                  mode="contained"
-                  onPress={() => {
-                    handleEdit(item);
-                  }}
-                  buttonColor="gray"
-                  style={{ flex: 1 }}
-                >
-                  EDIT
-                </Button>
-
-                <Button
-                  mode="contained"
-                  onPress={() => 
-                    deleteBooks(item.id)
-                  }
-                  buttonColor="#FF3B30"
-                  style={{ flex: 1 }}
-                >
-                  DELETE
-                </Button>
-              </View>
-            </Card>
-          )}
-        />
-      </View>
-      
-      <Portal>
-      <Dialog visible={visible} onDismiss={() => setVisible(false)}>
-        <Dialog.Title>This is a title</Dialog.Title>
-        <Dialog.Content>
-          <View style={{marginBottom: 10}}>
-            <View>
-              {formData.image ? (
-                <View style={{ 
-                    marginBottom: 8,
-                    width: 120,
-                    height: 160,
-                    backgroundColor: "#f0f0f0",
-                    borderRadius: 8,
-                    overflow: "hidden",
-                    
-                  }}>
+      <FlatList
+        data={belanja}
+        keyExtractor={(item) => item.id.toString()}
+        contentContainerStyle={{ padding: 16 }}
+        renderItem={({ item }) => (
+          <Card
+            style={{
+              marginBottom: 16,
+              borderRadius: 20,
+              backgroundColor: "#FFFFFF",
+              elevation: 4,
+            }}
+          >
+            <Card.Content>
+              <View style={{ flexDirection: "row", alignItems: "center" }}>
+                {item.icon ? (
                   <Image
-                    source={{ uri: formData.image }}
-                    style={{ width: "100%", height: "100%" }}
-                    resizeMode="cover"
+                    source={{ uri: item.icon }}
+                    style={{
+                      width: 60,
+                      height: 60,
+                      borderRadius: 14,
+                      marginRight: 12,
+                    }}
                   />
+                ) : null}
+
+                <Checkbox
+                  status={item.checked ? "checked" : "unchecked"}
+                  onPress={() => toggleCheck(item)}
+                  color="#4E73FF"
+                />
+
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={{
+                      fontSize: 18,
+                      fontWeight: "bold",
+                      color: "#333",
+                      textDecorationLine: item.checked
+                        ? "line-through"
+                        : "none",
+                    }}
+                  >
+                    {item.name}
+                  </Text>
+                  <Text style={{ color: "#666" }}>
+                    Rp {item.price.toLocaleString()} × {item.qty}
+                  </Text>
                 </View>
-              ):(
-                <View style={{
-                    marginBottom: 8,
-                    width: 120,
-                    height: 160,
-                    backgroundColor: "#f0f0f0",
-                    borderRadius: 8,
-                    overflow: "hidden",
-                    justifyContent: "center",
-                    alignItems: "center",
-                }}>
-                  <Text style={{ textAlign: "center"}}>Lah Gambarnya Ga Ada Tuh</Text>
-                </View>
-              )}
-            </View>
-            
-            <Button mode="outlined" onPress={pickImage}>
+              </View>
+
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+                <Button
+                  mode="outlined"
+                  onPress={() => {
+                    setForm({
+                      name: item.name,
+                      price: item.price.toString(),
+                      qty: item.qty.toString(),
+                      icon: item.icon ?? "",
+                    });
+                    setEditId(item.id);
+                    setVisible(true);
+                  }}
+                >
+                  Edit
+                </Button>
+
+                <Button
+                  mode="contained"
+                  buttonColor="#FF5C5C"
+                  onPress={() => deleteBelanja(item.id)}
+                >
+                  Hapus
+                </Button>
+              </View>
+            </Card.Content>
+          </Card>
+        )}
+      />
+
+      <View
+        style={{
+          padding: 20,
+          backgroundColor: "#4E73FF",
+        }}
+      >
+        <Text style={{ color: "white", fontSize: 20, fontWeight: "bold" }}>
+          Total: Rp {total.toLocaleString()}
+        </Text>
+      </View>
+
+      // Dialog edit / tambah belanjaan
+      <Portal>
+        <Dialog visible={visible} onDismiss={resetForm}>
+          <Dialog.Title>
+            {editId ? "Edit Belanja" : "Tambah Belanja"}
+          </Dialog.Title>
+
+          <Dialog.Content>
+            <Button
+              mode="outlined"
+              onPress={pickImage}
+              style={{ marginBottom: 12 }}
+            >
               Pilih Gambar
             </Button>
 
-            <TextInput 
-              label={"judul"} 
-              mode={"outlined"} 
-              onChangeText={(text) => {
-                  setFormData({ ...formData, title:text})
-              }}
-              value={formData.title}
-              style={{marginBottom: 12}}
-              />
+            {form.icon ? (
+              <>
+                <Image
+                  source={{ uri: form.icon }}
+                  style={{
+                    width: 90,
+                    height: 90,
+                    borderRadius: 14,
+                    alignSelf: "center",
+                    marginBottom: 10,
+                  }}
+                />
 
-            <TextInput 
-              label={"Penulis"} 
-              mode={"outlined"} 
-              onChangeText={(text) => {
-                  setFormData({ ...formData, author:text})
-              }}
-              value={formData.author}
-              style={{marginBottom: 12}}
-              />
+                <Button
+                  mode="text"
+                  textColor="#FF5C5C"
+                  onPress={() => setConfirmVisible(true)}
+                >
+                  Hapus Gambar
+                </Button>
+              </>
+            ) : null}
 
-            <TextInput 
-              label={"Kategori"} 
-              mode={"outlined"} 
-              onChangeText={(text) => {
-                  setFormData({ ...formData, genre:text})
-              }}
-              value={formData.genre}
-              style={{marginBottom: 12}}
-              />
-            <TextInput 
-              label={"Tahun"} 
-              mode={"outlined"} 
-              onChangeText={(text) => {
-                  setFormData({ ...formData, year:text})
-              }}
-              value={formData.year}
-              keyboardType="number-pad" 
-              style={{marginBottom: 12}}
-              />
+            <TextInput
+              label="Nama Barang"
+              value={form.name}
+              onChangeText={(text) => setForm({ ...form, name: text })}
+              style={{ marginBottom: 12 }}
+            />
 
-            <TextInput 
-              label={"Deskripsi"} 
-              mode={"outlined"} 
-              multiline 
-              onChangeText={(text) => {
-                  setFormData({ ...formData, description:text})
-              }}
-              value={formData.description}
-              numberOfLines={3} 
-              style={{marginBottom: 12}}
-              />
-        </View>
-        </Dialog.Content>
+            <TextInput
+              label="Harga"
+              keyboardType="number-pad"
+              value={form.price}
+              onChangeText={(text) => setForm({ ...form, price: text })}
+              style={{ marginBottom: 12 }}
+            />
 
-        <Dialog.Actions>
-          <Button onPress={() => setVisible(false)}>Cancel</Button>
-          <Button onPress={() => {
-            setVisible(false);
-            addBooks();
-          }}>Save</Button>
+            <TextInput
+              label="Jumlah"
+              keyboardType="number-pad"
+              value={form.qty}
+              onChangeText={(text) => setForm({ ...form, qty: text })}
+            />
+          </Dialog.Content>
 
-        </Dialog.Actions>
-      </Dialog>
-    </Portal>
+          <Dialog.Actions>
+            <Button onPress={resetForm}>Batal</Button>
+            <Button onPress={saveBelanja}>Simpan</Button>
+          </Dialog.Actions>
+        </Dialog>
+
+        // Validasi hapus gambar
+        <Dialog
+          visible={confirmVisible}
+          onDismiss={() => setConfirmVisible(false)}
+        >
+          <Dialog.Title>Hapus Gambar?</Dialog.Title>
+          <Dialog.Content>
+            <Text style={{ color: "white" }}>Yakin mau hapus gambar ini?</Text>
+          </Dialog.Content>
+          <Dialog.Actions>  
+            <Button onPress={() => setConfirmVisible(false)}>Batal</Button>
+            <Button onPress={removeImage} textColor="#FF5C5C">
+              Hapus
+            </Button>
+          </Dialog.Actions>
+        </Dialog>
+      </Portal>
     </View>
   );
 }
